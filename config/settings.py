@@ -46,6 +46,6 @@ REST_FRAMEWORK = {
 }
 OSRM_BASE_URL = os.getenv('OSRM_BASE_URL', 'https://router.project-osrm.org')
 OVERPASS_URL = os.getenv('OVERPASS_URL', 'https://overpass-api.de/api/interpreter')
-PHOTON_GEOCODER_URL = os.getenv('PHOTON_GEOCODER_URL', 'https://photon.komoot.io/api/')
+PHOTON_GEOCODER_URL = os.getenv('PHOTON_GEOCODER_URL', 'https://photon.komoot.io/structured')
 GEOCODER_URL = os.getenv('GEOCODER_URL', 'https://nominatim.openstreetmap.org/search')
 GEOCODER_USER_AGENT = os.getenv('GEOCODER_USER_AGENT', 'SpotterFuelPlanner/1.0 (assessment demo)')
