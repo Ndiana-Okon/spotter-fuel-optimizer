@@ -9,7 +9,7 @@
 Show the project structure in VS Code. Explain:
 
 - Django REST Framework validates requests and returns JSON.
-- Nominatim resolves the origin and destination and caches the results.
+- Photon structured city/state search resolves the origin and destination; Nominatim is a structured fallback. The application accepts exact city/state matches and rejects unrelated POIs.
 - OSRM returns one route with GeoJSON geometry; route results are cached for 24 hours.
 - The supplied CSV is imported once into the local database.
 - The CSV has no coordinates and uses many highway-exit/intersection descriptions, so the application does not try to bulk-geocode every CSV address.
@@ -29,7 +29,7 @@ Show the CSV columns and `import_fuel_prices` command. Explain that station coor
 
 ## 3:30–4:20 — Optimization and efficiency
 
-Open `planner/services/optimizer.py`. Explain the next-cheaper-station strategy and 500-mile range constraint. Open `planner/services/overpass.py` and `planner/services/routing.py`: one OSRM route request and one Overpass corridor query per uncached trip, with caching. The app never makes one external request per fuel record.
+Open `planner/services/optimizer.py`. Explain the next-cheaper-station strategy and 500-mile range constraint. Open `planner/services/geocoding.py`, `planner/services/overpass.py`, and `planner/services/routing.py`: city/state geocoding, one OSRM route request and one Overpass corridor query per uncached trip, with caching. The demo uses Esri street-map tiles rather than the blocked OSM standard tile server. The app never makes one external request per fuel record.
 
 ## 4:20–5:00 — Tests and closing
 
