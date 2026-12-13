@@ -67,7 +67,7 @@ The response includes route distance/duration/GeoJSON, selected fuel stops, gall
 2. OSRM returns one driving route (cached for 24 hours).
 3. The app buffers the route into a corridor and makes one Overpass query for mapped `amenity=fuel` points/ways (cached for 6 hours).
 4. The app compares OSM station name/brand/operator and any available city/state tags with the locally stored Spotter station names/cities/states.
-5. A CSV price is attached only when the match is sufficiently strong. If city/state tags are missing, the app requires a unique near-exact name match. Uncertain stations are not assigned a price and are not recommended.
+5. A CSV price is attached only when the match is sufficiently strong. If either city or state tags are missing, the app rejects the match. National chain names alone are never enough to attach a price. Name matching must also pass a conservative score threshold and ambiguity margin.
 
 The original CSV's address column is retained for display/audit, but it is not treated as a coordinate. No coordinates are fabricated. Coverage depends on OpenStreetMap's mapping completeness and the locality tags available on the mapped station features.
 
@@ -78,7 +78,7 @@ The original CSV's address column is retained for display/audit, but it is not t
 3. Retail Price is assumed to be USD per US gallon because the CSV does not specify currency or units.
 4. The reported spend counts fuel purchased after departure. The fuel already in the starting tank is excluded because its purchase price is unknown.
 5. Stop selection uses an explainable next-cheaper-station greedy strategy. It respects the range constraint but is a heuristic, not a proof of global mathematical optimality for every station layout.
-6. Only fuel stations mapped in OSM and confidently matched to a CSV price record are considered. If no feasible matched station exists within range, the API returns an explanatory error rather than inventing a stop.
+6. Only fuel stations mapped in OSM with both city and state metadata, and confidently matched to a CSV price record, are considered. This intentionally trades some coverage for avoiding a price from the wrong town or state. If no feasible matched station exists within range, the API returns an explanatory error rather than inventing a stop.
 
 ## External services and request efficiency
 
