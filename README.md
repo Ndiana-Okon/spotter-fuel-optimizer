@@ -12,6 +12,10 @@ A Django REST API assessment project that plans a US driving route, finds fuel s
 - Estimated purchased gallons and fuel cost returned in JSON.
 - Postman collection, Leaflet demo, tests, and setup instructions.
 
+## Assessment input file
+
+The original Spotter CSV is supplied separately with the assessment and is not duplicated in this repository. Download the supplied `fuel-prices-for-be-assessment.csv` and place it at `data/fuel-prices-for-be-assessment.csv` before running the import command. The import command and geocoding workflow are included below.
+
 ## Source dataset
 The provided CSV contains 8,151 records and seven columns: OPIS Truckstop ID, Truckstop Name, Address, City, State, Rack ID, and Retail Price. It has 26 exact duplicate rows, includes Canadian province records, and does not contain coordinates. The import command removes exact duplicates and excludes Canadian provinces; the source row number is retained to join geocoding results. OPIS Truckstop ID is not unique. Retail Price currency/unit are not explicitly documented in the file; the project assumes USD per US gallon and discloses that assumption.
 
