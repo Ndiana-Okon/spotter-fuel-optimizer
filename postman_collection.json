@@ -1,0 +1,13 @@
+{
+  "info": {
+    "name": "Spotter Fuel Route Optimizer",
+    "description": "Spotter assessment: health check and route planning API tests. Set baseUrl to your local or deployed API root.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {"name":"Health check","request":{"method":"GET","header":[],"url":{"raw":"{{baseUrl}}/health/","host":["{{baseUrl}}"],"path":["health",""]}},"event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test(\"Health endpoint returns 200\", function () { pm.response.to.have.status(200); });","pm.test(\"Health status is ok\", function () { pm.expect(pm.response.json().status).to.eql(\"ok\"); });"]}}]},
+    {"name":"Plan route - New York to Miami","request":{"method":"POST","header":[{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\n  \"start\": \"New York, NY\",\n  \"finish\": \"Miami, FL\",\n  \"max_range_miles\": 500,\n  \"mpg\": 10,\n  \"corridor_miles\": 15\n}"},"url":{"raw":"{{baseUrl}}/api/v1/route-plan/","host":["{{baseUrl}}"],"path":["api","v1","route-plan",""]}},"event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test(\"Route plan returns a successful response\", function () { pm.response.to.have.status(200); });","const body = pm.response.json();","pm.test(\"Response includes GeoJSON route geometry\", function () { pm.expect(body.route.geometry.type).to.eql(\"LineString\"); });","pm.test(\"Response includes fuel estimate\", function () { pm.expect(body.fuel).to.have.property(\"fuel_cost_usd\"); pm.expect(body.fuel).to.have.property(\"fuel_stops\"); });"]}}]},
+    {"name":"Leaflet demo page","request":{"method":"GET","header":[],"url":{"raw":"{{baseUrl}}/demo/","host":["{{baseUrl}}"],"path":["demo",""]}}}
+  ],
+  "variable":[{"key":"baseUrl","value":"http://127.0.0.1:8000"}]
+}
