@@ -1,60 +1,52 @@
 # Spotter Fuel Route Optimizer
 
-A Django REST API assessment project that plans a US driving route, finds fuel stations near the route, and recommends range-feasible refuelling stops using the supplied fuel-price dataset.
+A Django REST API that plans a US driving route, finds mapped fuel stations near the route, matches those stations to the fuel-price records supplied by Spotter, and recommends range-feasible, cost-aware refuelling stops.
 
 ## Features
 - Django REST Framework endpoint: `POST /api/v1/route-plan/`.
-- Route geometry returned as GeoJSON for Leaflet mapping.
-- One OSRM route request per uncached origin/destination pair; route responses are cached.
-- Local fuel-station dataset import; no fuel-station provider calls while planning a route.
-- One-time US Census batch geocoding workflow for supplied US station addresses.
-- Route-corridor candidate filtering and a range-constrained, price-aware refuelling heuristic.
-- Estimated purchased gallons and fuel cost returned in JSON.
-- Postman collection, Leaflet demo, tests, and setup instructions.
+- OSRM driving route returned as GeoJSON for the Leaflet map.
+- One OSRM route request per uncached origin/destination pair; cached for 24 hours.
+- One Overpass API request per uncached route corridor to discover OpenStreetMap fuel-station POIs; cached for 6 hours.
+- Fuel prices remain in the local database; route planning does not geocode all 7,505 records or call a map provider for each station.
+- Conservative name/city/state matching attaches CSV prices to mapped OSM fuel stations. Ambiguous matches are excluded.
+- Route-corridor candidate filtering and range-constrained fuel-stop planning.
+- Estimated gallons purchased, per-stop prices and total in-trip fuel spend in JSON.
+- Postman collection, Leaflet demo, automated tests and GitHub Actions workflow.
 
-## Assessment input file
+## Assessment dataset
 
-The original Spotter CSV is supplied separately with the assessment and is not duplicated in this repository. Download the supplied `fuel-prices-for-be-assessment.csv` and place it at `data/fuel-prices-for-be-assessment.csv` before running the import command. The import command and geocoding workflow are included below.
+The repository includes the supplied file at `data/fuel-prices-for-be-assessment.csv`. It has 8,151 source rows and seven columns: OPIS Truckstop ID, Truckstop Name, Address, City, State, Rack ID, and Retail Price. The file has no latitude/longitude columns. It describes many locations as highway exits and road intersections (for example, an interstate exit and a US route), rather than street-number addresses. The Census Geocoder requires a structure number and street name, so bulk Census geocoding is not appropriate for most of these rows.
 
-## Source dataset
-The provided CSV contains 8,151 records and seven columns: OPIS Truckstop ID, Truckstop Name, Address, City, State, Rack ID, and Retail Price. It has 26 exact duplicate rows, includes Canadian province records, and does not contain coordinates. The import command removes exact duplicates and excludes Canadian provinces; the source row number is retained to join geocoding results. OPIS Truckstop ID is not unique. Retail Price currency/unit are not explicitly documented in the file; the project assumes USD per US gallon and discloses that assumption.
+The import command removes 26 exact duplicate rows and excludes records whose state field is not a US state/DC code. In the provided file this leaves 7,505 price records. OPIS Truckstop ID is not unique. The source does not state currency or units for Retail Price; the application assumes USD per US gallon and explicitly discloses this assumption.
 
 ## Setup (Windows PowerShell)
-Use Python 3.12 or newer.
+
+Python 3.12+ is recommended; this assessment was also installed locally with Python 3.14.
 
 ```powershell
-py -3.12 -m venv .venv
-.venv\\Scripts\\Activate.ps1
+py -3.14 -m venv .venv
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 python manage.py migrate
 python manage.py import_fuel_prices --file data/fuel-prices-for-be-assessment.csv --clear
+python manage.py check
 ```
 
-### Batch-geocode stations
+If Python 3.14 is not installed, replace `py -3.14` with the installed Python version, e.g. `py -3.12`.
 
-```powershell
-python manage.py geocode_stations_census --output data/station_coordinates_census.csv
-```
-
-Review the result, then import exact matches:
-
-```powershell
-python manage.py import_station_coordinates --file data/station_coordinates_census.csv
-```
-
-Non-exact matches should be manually reviewed before importing with `--include-non-exact`. Unmatched locations remain without coordinates; coordinates are never fabricated.
-
-### Run
+## Run
 
 ```powershell
 python manage.py runserver
 ```
 
-Open `http://127.0.0.1:8000/demo/` for the Leaflet demo.
+Open `http://127.0.0.1:8000/demo/` for the Leaflet map demonstration. Health check: `GET http://127.0.0.1:8000/health/`.
 
 ## API
+
 `POST http://127.0.0.1:8000/api/v1/route-plan/`
 
 ```json
@@ -67,21 +59,33 @@ Open `http://127.0.0.1:8000/demo/` for the Leaflet demo.
 }
 ```
 
-Response includes route distance/duration/GeoJSON, selected fuel stops, fuel purchased, per-stop cost, total estimated fuel cost, and station-data coverage diagnostics. Import and geocode the station dataset before expecting route fuel-stop recommendations.
+The response includes route distance/duration/GeoJSON, selected fuel stops, gallons purchased, per-stop cost, total estimated fuel cost, and station-matching coverage diagnostics.
 
-## Calculation assumptions
-1. Vehicle begins with a full tank; default maximum range is 500 miles.
-2. Default fuel economy is 10 miles per US gallon.
-3. Retail Price is treated as USD per US gallon because the CSV does not specify units/currency.
-4. Reported cash expenditure counts fuel purchased after departure; fuel already in the starting tank is excluded because its acquisition price is unknown.
-5. Stop selection uses an explainable next-cheaper-station greedy heuristic. It is range-constrained but is not claimed to be a global mathematical optimum for every possible station layout.
-6. Only geocoded stations within the route corridor are candidates.
+## Location matching design
 
-## External service usage
-- Nominatim geocodes start and finish with a cache and request throttle. Respect its public usage policy; use a contracted/self-hosted provider for production.
-- OSRM provides one driving route per uncached request. The public demo service is not a production SLA.
-- US Census Geocoder is used as a one-time batch enrichment step, not per route request.
-- Leaflet and OpenStreetMap tiles render the demo map; display OSM attribution and follow tile-use policies.
+1. Nominatim resolves the start and finish locations (cached and throttled).
+2. OSRM returns one driving route (cached for 24 hours).
+3. The app buffers the route into a corridor and makes one Overpass query for mapped `amenity=fuel` points/ways (cached for 6 hours).
+4. The app compares OSM station name/brand/operator and any available city/state tags with the locally stored Spotter station names/cities/states.
+5. A CSV price is attached only when the match is sufficiently strong. If city/state tags are missing, the app requires a unique near-exact name match. Uncertain stations are not assigned a price and are not recommended.
+
+The original CSV's address column is retained for display/audit, but it is not treated as a coordinate. No coordinates are fabricated. Coverage depends on OpenStreetMap's mapping completeness and the locality tags available on the mapped station features.
+
+## Calculation assumptions and limitations
+
+1. Vehicle starts with a full tank; maximum range defaults to 500 miles.
+2. Fuel efficiency defaults to 10 miles per US gallon.
+3. Retail Price is assumed to be USD per US gallon because the CSV does not specify currency or units.
+4. The reported spend counts fuel purchased after departure. The fuel already in the starting tank is excluded because its purchase price is unknown.
+5. Stop selection uses an explainable next-cheaper-station greedy strategy. It respects the range constraint but is a heuristic, not a proof of global mathematical optimality for every station layout.
+6. Only fuel stations mapped in OSM and confidently matched to a CSV price record are considered. If no feasible matched station exists within range, the API returns an explanatory error rather than inventing a stop.
+
+## External services and request efficiency
+
+- Nominatim: start/destination place lookup; responses are cached and requests are throttled. Follow the public service usage policy.
+- OSRM: one driving-route request per uncached route. The public demo server is for reasonable testing, not a production SLA.
+- Overpass: one fuel-POI query per uncached route corridor. Results are cached for six hours. Public instances are shared infrastructure; keep traffic modest and use a managed/self-hosted service for production.
+- OpenStreetMap data and map tiles require visible attribution: `© OpenStreetMap contributors`.
 
 ## Tests
 
@@ -89,10 +93,12 @@ Response includes route distance/duration/GeoJSON, selected fuel stops, fuel pur
 python manage.py test
 ```
 
-Tests cover optimizer route projection, no-stop trips, cheaper-station choices, unreachable station gaps, and Census parsing. Run these locally after installing dependencies; this source was syntax-checked, but a full Django test run has not been executed in the build environment.
+Tests cover fuel-stop planning, route projection, route-corridor polygon construction, conservative CSV-to-OSM station matching and Census-parser legacy tests if retained. GitHub Actions runs the Django test suite on pushes and pull requests.
 
-## Loom demonstration outline
-See [`docs/LOOM_SCRIPT.md`](docs/LOOM_SCRIPT.md). Postman collection: [`postman_collection.json`](postman_collection.json).
+## Postman and Loom
+
+Import `postman_collection.json` into Postman. The five-minute walkthrough is in [`docs/LOOM_SCRIPT.md`](docs/LOOM_SCRIPT.md).
 
 ## Production considerations
-Set `DEBUG=False`, use a strong secret key, configure `ALLOWED_HOSTS`, PostgreSQL and shared caching, select production-grade geocoding/routing providers, enable HTTPS, and review map tile licensing.
+
+Set `DEBUG=False`, use a strong secret key, configure `ALLOWED_HOSTS`, PostgreSQL and shared caching, select production-grade geocoding/routing/Overpass providers, enable HTTPS, and review map-tile terms and capacity before deployment.
