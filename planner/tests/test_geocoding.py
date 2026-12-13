@@ -9,44 +9,65 @@ class GeocodingFallbackTests(SimpleTestCase):
         cache.clear()
 
     @patch("planner.services.geocoding.requests.get")
-    def test_photon_uses_exact_structured_city_not_an_address_poi(self, get):
+    def test_photon_accepts_exact_city_administrative_boundary(self, get):
         response = Mock()
         response.raise_for_status.return_value = None
         response.json.return_value = {
             "features": [
                 {
                     "properties": {
-                        "name": "CAF USA, Incorporated",
-                        "city": "Horseheads",
-                        "state": "New York",
+                        "name": "Miami",
+                        "state": "Florida",
                         "country": "United States",
                         "countrycode": "US",
-                        "osm_key": "office",
-                        "osm_value": "company",
+                        "osm_key": "boundary",
+                        "osm_value": "administrative",
                     },
-                    "geometry": {"coordinates": [-76.823092, 42.133561]},
+                    "geometry": {"coordinates": [-80.1918, 25.7617]},
                 },
                 {
                     "properties": {
-                        "name": "New York",
-                        "state": "New York",
+                        "name": "Miami Child Care",
+                        "state": "Florida",
                         "country": "United States",
                         "countrycode": "US",
-                        "osm_key": "place",
-                        "osm_value": "city",
+                        "osm_key": "amenity",
+                        "osm_value": "school",
                     },
-                    "geometry": {"coordinates": [-74.0060, 40.7128]},
+                    "geometry": {"coordinates": [-80.19, 25.76]},
                 },
             ]
         }
         get.return_value = response
-        result = geocode_us_place("New York, NY")
+        result = geocode_us_place("Miami, FL")
         self.assertEqual(result["provider"], "Photon structured city search")
-        self.assertAlmostEqual(result["latitude"], 40.7128)
-        self.assertAlmostEqual(result["longitude"], -74.0060)
+        self.assertAlmostEqual(result["latitude"], 25.7617)
+        self.assertAlmostEqual(result["longitude"], -80.1918)
         self.assertEqual(get.call_count, 1)
-        self.assertEqual(get.call_args.kwargs["params"]["city"], "New York")
-        self.assertEqual(get.call_args.kwargs["params"]["state"], "New York")
+        self.assertEqual(get.call_args.kwargs["params"]["city"], "Miami")
+        self.assertEqual(get.call_args.kwargs["params"]["state"], "Florida")
+
+    @patch("planner.services.geocoding.requests.get")
+    def test_photon_rejects_wrong_state_even_when_city_name_matches(self, get):
+        response = Mock()
+        response.raise_for_status.return_value = None
+        response.json.return_value = {
+            "features": [{
+                "properties": {
+                    "name": "Miami",
+                    "state": "Ohio",
+                    "country": "United States",
+                    "countrycode": "US",
+                    "osm_key": "place",
+                    "osm_value": "city",
+                },
+                "geometry": {"coordinates": [-84.0, 39.7]},
+            }]
+        }
+        get.return_value = response
+        with patch("planner.services.geocoding._nominatim_lookup", return_value=None):
+            with self.assertRaises(GeocodingError):
+                geocode_us_place("Miami, FL")
 
     @patch("planner.services.geocoding._nominatim_lookup")
     @patch("planner.services.geocoding._photon_lookup")
