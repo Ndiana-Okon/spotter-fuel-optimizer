@@ -132,9 +132,11 @@ def _photon_lookup(city: str, state: str) -> dict | None:
 
         # Insist on a place object, not a company, shop, school, or other POI
         # that merely contains the requested city in its address.
-        if properties.get("osm_key") != "place":
-            continue
-        if properties.get("osm_value") not in {"city", "town"}:
+        # Photon may encode a city as a place feature or an administrative
+        # boundary. The exact city name + state + US country code are the
+        # primary safeguards; reject unrelated named POIs.
+        osm_key = properties.get("osm_key")
+        if osm_key and osm_key not in {"place", "boundary"}:
             continue
         if str(properties.get("countrycode", "")).upper() != "US":
             continue
@@ -175,6 +177,7 @@ def _nominatim_lookup(city: str, state: str) -> dict | None:
         "limit": 10,
         "countrycodes": "us",
         "addressdetails": 1,
+        "featureType": "city",
     }
     headers = {"User-Agent": settings.GEOCODER_USER_AGENT}
     _last_nominatim_call = time.monotonic()
@@ -203,8 +206,9 @@ def _nominatim_lookup(city: str, state: str) -> dict | None:
         )
         if _normalize(found_city) not in acceptable_names:
             continue
-        if item.get("class") not in {"place", "boundary"}:
-            continue
+        # featureType=city restricts results to city-level address features.
+        # Some Nominatim installations classify administrative cities under
+        # different class/type combinations, so do not hard-code the class.
         latitude, longitude = float(item["lat"]), float(item["lon"])
         if not _valid_us_coordinates(latitude, longitude):
             continue
