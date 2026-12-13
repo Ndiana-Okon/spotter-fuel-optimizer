@@ -108,7 +108,6 @@ def _photon_lookup(city: str, state: str) -> dict | None:
         "countrycode": "US",
         "limit": 10,
         "lang": "en",
-        "layer": "city",
     }
     headers = {"User-Agent": settings.GEOCODER_USER_AGENT}
     response = requests.get(
