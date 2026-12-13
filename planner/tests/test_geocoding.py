@@ -46,6 +46,7 @@ class GeocodingFallbackTests(SimpleTestCase):
         self.assertEqual(get.call_count, 1)
         self.assertEqual(get.call_args.kwargs["params"]["city"], "Miami")
         self.assertEqual(get.call_args.kwargs["params"]["state"], "Florida")
+        self.assertNotIn("layer", get.call_args.kwargs["params"])
 
     @patch("planner.services.geocoding.requests.get")
     def test_photon_rejects_wrong_state_even_when_city_name_matches(self, get):
