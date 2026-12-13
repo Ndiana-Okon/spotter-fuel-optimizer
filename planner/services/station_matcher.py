@@ -23,10 +23,12 @@ def _normalize(value):
     return " ".join(value.split())
 
 def _state_code(value):
-    value = _normalize(value)
-    if len(value) == 2:
-        return value.upper()
-    return STATE_CODES.get(value)
+    raw = str(value or "").strip().upper()
+    if raw.startswith("US-") and len(raw) == 5:
+        raw = raw[-2:]
+    if len(raw) == 2 and raw.isalpha():
+        return raw
+    return STATE_CODES.get(_normalize(value))
 
 def _poi_city(tags):
     for key in ("addr:city", "addr:town", "addr:village", "addr:hamlet", "is_in:city"):
@@ -78,13 +80,14 @@ def match_osm_pois_to_price_records(pois: list[dict], price_records: list[dict])
             continue
 
         scored = []
+        osm_name_key = _normalize(osm_name)
+        brand_key = _normalize(tags.get("brand", ""))
+        operator_key = _normalize(tags.get("operator", ""))
         for record in candidates:
-            name_score = fuzz.token_set_ratio(osm_name, record.get("name", ""))
-            brand = tags.get("brand", "")
-            operator = tags.get("operator", "")
+            name_score = fuzz.token_set_ratio(osm_name_key, record["_name_key"], processor=None)
             brand_score = max(
-                fuzz.partial_ratio(brand, record.get("name", "")) if brand else 0,
-                fuzz.partial_ratio(operator, record.get("name", "")) if operator else 0,
+                fuzz.partial_ratio(brand_key, record["_name_key"], processor=None) if brand_key else 0,
+                fuzz.partial_ratio(operator_key, record["_name_key"], processor=None) if operator_key else 0,
             )
             score = max(name_score, int(brand_score * 0.88))
             scored.append((score, record))
