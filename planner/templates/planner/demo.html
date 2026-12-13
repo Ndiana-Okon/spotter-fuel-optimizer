@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spotter Fuel Route Planner</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    body{font:15px system-ui,sans-serif;margin:0;color:#172033;background:#f7f8fa}
+    main{max-width:1100px;margin:28px auto;padding:0 18px}
+    form{display:flex;gap:10px;flex-wrap:wrap;background:white;padding:16px;border:1px solid #e2e8f0;border-radius:12px}
+    input{padding:10px;border:1px solid #cbd5e1;border-radius:7px;flex:1;min-width:180px}
+    button{padding:10px 18px;background:#173b70;color:white;border:0;border-radius:7px;cursor:pointer}
+    #map{height:520px;margin-top:16px;border-radius:12px;border:1px solid #dbe2ea}
+    pre{white-space:pre-wrap;background:white;border:1px solid #e2e8f0;border-radius:10px;padding:14px}
+    .note{color:#64748b;font-size:13px}
+  </style>
+</head>
+<body><main>
+  <h1>Spotter Fuel Route Planner</h1>
+  <p class="note">Demo UI for the route-plan API. Fuel station recommendations require geocoded station records in the database.</p>
+  <form id="route-form">
+    <input name="start" value="New York, NY" placeholder="Start location" required>
+    <input name="finish" value="Miami, FL" placeholder="Destination" required>
+    <button type="submit">Plan route</button>
+  </form>
+  <div id="map"></div>
+  <h2>API result</h2><pre id="result">Submit locations to view the route result.</pre>
+  <p class="note">Map tiles © OpenStreetMap contributors.</p>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const map = L.map('map').setView([39.5,-98.35],4);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
+let routeLayer, markers;
+document.getElementById('route-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = new FormData(event.currentTarget);
+  const resultBox = document.getElementById('result');
+  resultBox.textContent = 'Loading route…';
+  try {
+    const response = await fetch('/api/v1/route-plan/', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({start:form.get('start'),finish:form.get('finish'),max_range_miles:500,mpg:10})});
+    const data = await response.json();
+    resultBox.textContent = JSON.stringify(data,null,2);
+    if (!response.ok) return;
+    if (routeLayer) map.removeLayer(routeLayer);
+    if (markers) map.removeLayer(markers);
+    routeLayer = L.geoJSON(data.route.geometry,{style:{color:'#1769aa',weight:5}}).addTo(map);
+    markers = L.layerGroup().addTo(map);
+    L.marker([data.start.latitude,data.start.longitude]).bindPopup('Start').addTo(markers);
+    L.marker([data.finish.latitude,data.finish.longitude]).bindPopup('Finish').addTo(markers);
+    (data.fuel.fuel_stops || []).forEach(stop => {
+      if (stop.latitude && stop.longitude) L.marker([stop.latitude,stop.longitude]).bindPopup(`${stop.station_name}: $${stop.price_per_gallon}/gal`).addTo(markers);
+    });
+    map.fitBounds(routeLayer.getBounds(),{padding:[20,20]});
+  } catch (error) { resultBox.textContent = error.message; }
+});
+</script></body></html>
