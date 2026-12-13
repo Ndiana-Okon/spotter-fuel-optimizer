@@ -17,7 +17,7 @@ A Django REST API that plans a US driving route, finds mapped fuel stations near
 
 The repository includes the supplied file at `data/fuel-prices-for-be-assessment.csv`. It has 8,151 source rows and seven columns: OPIS Truckstop ID, Truckstop Name, Address, City, State, Rack ID, and Retail Price. The file has no latitude/longitude columns. It describes many locations as highway exits and road intersections (for example, an interstate exit and a US route), rather than street-number addresses. The Census Geocoder requires a structure number and street name, so bulk Census geocoding is not appropriate for most of these rows.
 
-The import command removes 26 exact duplicate rows and excludes records whose state field is not a US state/DC code. In the provided file this leaves 7,505 price records. OPIS Truckstop ID is not unique. The source does not state currency or units for Retail Price; the application assumes USD per US gallon and explicitly discloses this assumption.
+The import command removes 26 exact duplicate rows and excludes records whose state field is not a US state/DC code. In the provided file this leaves 7,505 price records. OPIS Truckstop ID is not unique. The source does not state currency or units for Retail Price; the application assumes USD per US gallon and explicitly discloses this assumption. Route inputs should be in `City, ST` format (for example, `New York, NY` and `Miami, FL`) so the geocoder can resolve city centroids rather than unrelated POIs.
 
 ## Setup (Windows PowerShell)
 
@@ -82,8 +82,8 @@ The original CSV's address column is retained for display/audit, but it is not t
 
 ## External services and request efficiency
 
-- Photon: primary start/destination place lookup, explicitly filtered to country code US; successful results are cached for 30 days. See [Photon API documentation](https://github.com/komoot/photon/blob/master/docs/api-v1.md).
-- Nominatim: fallback place lookup; responses are cached and calls are throttled to respect the public service's 1 request/second limit. Follow the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/).
+- Photon structured search: primary start/destination city/state lookup, restricted to US city-layer place features and exact city/state names; successful results are cached for 30 days. This intentionally rejects POIs such as shops, schools, and companies that happen to be located in the requested city. See [Photon API documentation](https://github.com/komoot/photon/blob/master/docs/api-v1.md).
+- Nominatim: structured city/state fallback; results must identify the requested city and state rather than an arbitrary POI. Responses are cached and calls are throttled to respect the public service's 1 request/second limit. Follow the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/).
 - OSRM: one driving-route request per uncached route. The public demo server is for reasonable testing, not a production SLA.
 - Overpass: one fuel-POI query per uncached route corridor. Results are cached for six hours. Public instances are shared infrastructure; keep traffic modest and use a managed/self-hosted service for production.
 - OpenStreetMap data and map tiles require visible attribution: `© OpenStreetMap contributors`.
