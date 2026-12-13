@@ -82,7 +82,8 @@ The original CSV's address column is retained for display/audit, but it is not t
 
 ## External services and request efficiency
 
-- Nominatim: start/destination place lookup; responses are cached and requests are throttled. Follow the public service usage policy.
+- Photon: primary start/destination place lookup, explicitly filtered to country code US; successful results are cached for 30 days. See [Photon API documentation](https://github.com/komoot/photon/blob/master/docs/api-v1.md).
+- Nominatim: fallback place lookup; responses are cached and calls are throttled to respect the public service's 1 request/second limit. Follow the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/).
 - OSRM: one driving-route request per uncached route. The public demo server is for reasonable testing, not a production SLA.
 - Overpass: one fuel-POI query per uncached route corridor. Results are cached for six hours. Public instances are shared infrastructure; keep traffic modest and use a managed/self-hosted service for production.
 - OpenStreetMap data and map tiles require visible attribution: `© OpenStreetMap contributors`.
@@ -93,7 +94,7 @@ The original CSV's address column is retained for display/audit, but it is not t
 python manage.py test
 ```
 
-Tests cover fuel-stop planning, route projection, route-corridor polygon construction and conservative CSV-to-OSM station matching. GitHub Actions runs the Django test suite on pushes and pull requests.
+Tests cover fuel-stop planning, route projection, route-corridor polygon construction, conservative CSV-to-OSM station matching, Photon US geocoding and Nominatim fallback. GitHub Actions runs the Django test suite on pushes and pull requests.
 
 ## Postman and Loom
 
