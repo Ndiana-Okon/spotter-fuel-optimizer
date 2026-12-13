@@ -45,18 +45,26 @@ def _poi_state(tags):
 def match_osm_pois_to_price_records(pois: list[dict], price_records: list[dict]) -> tuple[list[dict], dict]:
     """Attach CSV prices only where a station-name/locality match is credible.
 
-    With city + state metadata, a tolerant name/brand comparison is allowed.
-    With only one locality field, matching is stricter. With no locality tags,
-    only a unique near-exact station-name match is accepted. Uncertain POIs are
-    excluded instead of assigning a possibly unrelated fuel price.
+    Indexed locality lookups keep matching fast. With city + state metadata,
+    a tolerant name/brand comparison is allowed. With only one locality field,
+    matching is stricter. With no locality tags, only a unique near-exact name
+    match is accepted. Uncertain POIs are excluded.
     """
     records = []
-    for record in price_records:
-        item = dict(record)
+    by_state = {}
+    by_city = {}
+    by_city_state = {}
+    by_exact_name = {}
+    for raw_record in price_records:
+        item = dict(raw_record)
         item["_city_key"] = _normalize(item.get("city"))
         item["_state_key"] = _state_code(item.get("state"))
         item["_name_key"] = _normalize(item.get("name"))
         records.append(item)
+        by_state.setdefault(item["_state_key"], []).append(item)
+        by_city.setdefault(item["_city_key"], []).append(item)
+        by_city_state.setdefault((item["_city_key"], item["_state_key"]), []).append(item)
+        by_exact_name.setdefault(item["_name_key"], []).append(item)
 
     matched = []
     used_source_rows = set()
@@ -70,53 +78,48 @@ def match_osm_pois_to_price_records(pois: list[dict], price_records: list[dict])
         city = _normalize(_poi_city(tags))
         state = _poi_state(tags)
 
-        candidates = records
-        if state:
-            candidates = [r for r in candidates if r["_state_key"] == state]
-        if city:
-            candidates = [r for r in candidates if r["_city_key"] == city]
+        # Avoid scanning all 7,505 CSV rows when OSM has no locality tags.
+        if city and state:
+            candidates = by_city_state.get((city, state), [])
+            threshold, margin_required = 72, 3
+        elif city:
+            candidates = by_city.get(city, [])
+            threshold, margin_required = 88, 8
+        elif state:
+            candidates = by_state.get(state, [])
+            threshold, margin_required = 88, 8
+        else:
+            exact_matches = by_exact_name.get(_normalize(osm_name), [])
+            if len(exact_matches) != 1:
+                rejected += 1
+                continue
+            candidates = exact_matches
+            threshold, margin_required = 96, 12
+
         if not candidates:
             rejected += 1
             continue
 
-        scored = []
         osm_name_key = _normalize(osm_name)
         brand_key = _normalize(tags.get("brand", ""))
         operator_key = _normalize(tags.get("operator", ""))
+        scored = []
         for record in candidates:
             name_score = fuzz.token_set_ratio(osm_name_key, record["_name_key"], processor=None)
             brand_score = max(
                 fuzz.partial_ratio(brand_key, record["_name_key"], processor=None) if brand_key else 0,
                 fuzz.partial_ratio(operator_key, record["_name_key"], processor=None) if operator_key else 0,
             )
-            score = max(name_score, int(brand_score * 0.88))
-            scored.append((score, record))
+            scored.append((max(name_score, int(brand_score * 0.88)), record))
         scored.sort(key=lambda pair: pair[0], reverse=True)
         best_score, best_record = scored[0]
         second_score = scored[1][0] if len(scored) > 1 else 0
-
-        if city and state:
-            threshold = 72
-            margin_required = 3
-        elif city or state:
-            threshold = 88
-            margin_required = 8
-        else:
-            # No reliable locality tags: only accept a unique, nearly exact name.
-            threshold = 96
-            margin_required = 12
-            exact_matches = [r for r in candidates if _normalize(r.get("name")) == _normalize(osm_name)]
-            if len(exact_matches) != 1:
-                rejected += 1
-                continue
-            best_record = exact_matches[0]
-            best_score = 100
-            second_score = 0
-
-        source_row = best_record.get("source_row")
-        if best_score < threshold or (len(candidates) > 1 and best_score - second_score < margin_required):
+        if (best_score < threshold or
+                (len(candidates) > 1 and best_score - second_score < margin_required)):
             rejected += 1
             continue
+
+        source_row = best_record.get("source_row")
         if source_row in used_source_rows:
             rejected += 1
             continue
