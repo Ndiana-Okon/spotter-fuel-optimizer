@@ -2,35 +2,35 @@
 
 ## 0:00–0:30 — Introduction
 
-"Hi, I am demonstrating my Spotter Backend Django Engineer assessment. I built a Django REST API that accepts a US origin and destination, retrieves a driving route, identifies fuel stations along the route, and recommends cost-aware refuelling stops while respecting a 500-mile vehicle range."
+"Hi, I am demonstrating my Spotter Backend Django Engineer assessment. I built a Django REST API that accepts a US origin and destination, retrieves a driving route, finds mapped fuel stations around it, matches them to the supplied fuel-price file, and recommends refuelling stops subject to the vehicle's 500-mile range."
 
 ## 0:30–1:15 — Architecture
 
 Show the project structure in VS Code. Explain:
 
-- Django REST Framework handles request validation and JSON responses.
-- Nominatim resolves the two user-entered US locations and caches them.
-- OSRM returns one driving route with GeoJSON geometry; route results are cached for 24 hours.
-- Fuel prices and station metadata are stored locally in the database.
-- Station coordinates are enriched offline in a Census batch process, rather than geocoding thousands of stations for every API request.
+- Django REST Framework validates requests and returns JSON.
+- Nominatim resolves the origin and destination and caches the results.
+- OSRM returns one route with GeoJSON geometry; route results are cached for 24 hours.
+- The supplied CSV is imported once into the local database.
+- The CSV has no coordinates and uses many highway-exit/intersection descriptions, so the application does not try to bulk-geocode every CSV address.
+- One Overpass request discovers OpenStreetMap fuel stations within the route corridor; results are cached for six hours.
 
-## 1:15–2:00 — Data and geocoding
+## 1:15–2:00 — Dataset and matching
 
-Show the CSV columns and the import/geocoding management commands. Explain that the source contains no coordinates, so the app does not fabricate them. The Census batch output is audited, and uncertain/non-exact matches require review.
+Show the CSV columns and `import_fuel_prices` command. Explain that station coordinates are obtained from mapped OSM fuel-station features for each route corridor. The matcher compares names and any available city/state tags with the supplied price records. Ambiguous station matches are excluded rather than assigned an unsupported price.
 
 ## 2:00–3:30 — Postman demonstration
 
 1. Call GET /health/ and show the healthy response.
-2. Call POST /api/v1/route-plan/ with the example in the Postman collection.
-3. Show route distance, duration, GeoJSON, fuel stops, gallons purchased, per-stop cost, and total in-trip fuel spend.
-4. Point out station_data_coverage and explain that only stations with valid coordinates inside the route corridor are considered.
+2. Call POST /api/v1/route-plan/ with the New York-to-Miami example.
+3. Show route distance, duration, GeoJSON, fuel stops, gallons purchased, price per gallon, per-stop cost and total in-trip fuel spend.
+4. Point out station_data_coverage: OSM fuel POIs found, confident price matches and matched candidates in the route corridor.
+5. Explain any coverage limitation clearly; the API only recommends stations with a confident mapped-location/CSV-price match.
 
 ## 3:30–4:20 — Optimization and efficiency
 
-Open planner/services/optimizer.py. Explain the next-cheaper-station strategy: if a cheaper station can be reached within a full tank, buy only enough to reach it; otherwise buy enough to reach the farthest reachable station or destination. Mention the 500-mile range constraint and 10 MPG default.
-
-Show planner/services/routing.py and explain the one-call OSRM request and 24-hour route cache. The route endpoint does not make per-station API calls.
+Open `planner/services/optimizer.py`. Explain the next-cheaper-station strategy and 500-mile range constraint. Open `planner/services/overpass.py` and `planner/services/routing.py`: one OSRM route request and one Overpass corridor query per uncached trip, with caching. The app never makes one external request per fuel record.
 
 ## 4:20–5:00 — Tests and closing
 
-Show the optimizer tests and the Postman collection. Close by stating the assumptions clearly: full tank at departure, starting fuel cost excluded, and the source Retail Price is assumed to be USD per US gallon because the file does not specify units/currency.
+Show the tests and Postman collection. State the assumptions: full tank at departure, 10 MPG, starting fuel cost excluded, Retail Price assumed to be USD per US gallon because the source file does not specify units/currency. State that the optimizer is a range-constrained heuristic, not a guaranteed global optimum.
