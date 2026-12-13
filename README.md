@@ -93,7 +93,7 @@ The original CSV's address column is retained for display/audit, but it is not t
 python manage.py test
 ```
 
-Tests cover fuel-stop planning, route projection, route-corridor polygon construction, conservative CSV-to-OSM station matching and Census-parser legacy tests if retained. GitHub Actions runs the Django test suite on pushes and pull requests.
+Tests cover fuel-stop planning, route projection, route-corridor polygon construction and conservative CSV-to-OSM station matching. GitHub Actions runs the Django test suite on pushes and pull requests.
 
 ## Postman and Loom
 
