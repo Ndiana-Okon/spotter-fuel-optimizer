@@ -17,7 +17,7 @@ Show the project structure in VS Code. Explain:
 
 ## 1:15–2:00 — Dataset and matching
 
-Show the CSV columns and `import_fuel_prices` command. Explain that station coordinates are obtained from mapped OSM fuel-station features for each route corridor. The matcher compares names and any available city/state tags with the supplied price records. Ambiguous station matches are excluded rather than assigned an unsupported price.
+Show the CSV columns and `import_fuel_prices` command. Explain that station coordinates are obtained from mapped OSM fuel-station features for each route corridor. The matcher compares names and both city/state tags with the supplied price records. Matches without both city and state tags, or with ambiguous station names, are excluded rather than assigned an unsupported price.
 
 ## 2:00–3:30 — Postman demonstration
 
