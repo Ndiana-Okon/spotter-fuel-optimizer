@@ -17,20 +17,25 @@
 </head>
 <body><main>
   <h1>Spotter Fuel Route Planner</h1>
-  <p class="note">Demo UI for the route-plan API. Fuel station recommendations require geocoded station records in the database.</p>
+  <p class="note">Enter US locations as City, State (for example, New York, NY). Fuel stops are discovered along the route and matched to the supplied Spotter fuel-price file.</p>
   <form id="route-form">
-    <input name="start" value="New York, NY" placeholder="Start location" required>
-    <input name="finish" value="Miami, FL" placeholder="Destination" required>
+    <input name="start" value="New York, NY" placeholder="Start city, state" required>
+    <input name="finish" value="Miami, FL" placeholder="Destination city, state" required>
     <button type="submit">Plan route</button>
   </form>
   <div id="map"></div>
   <h2>API result</h2><pre id="result">Submit locations to view the route result.</pre>
-  <p class="note">Map tiles © OpenStreetMap contributors.</p>
+  <p class="note">Basemap tiles © Esri and its data providers. Fuel-station POI data © OpenStreetMap contributors.</p>
 </main>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 const map = L.map('map').setView([39.5,-98.35],4);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
+// Esri's public World Street Map endpoint uses the ArcGIS {z}/{y}/{x} tile order.
+// Attribution is intentionally visible; the prior OSM standard tile server blocked this app.
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+  maxZoom: 19,
+  attribution: 'Tiles &copy; Esri — Sources: Esri, HERE, Garmin, Intermap, increment P Corp., GEBCO, USGS, FAO, NPS, NRCAN, GeoBase, IGN, Kadaster NL, Ordnance Survey, Esri Japan, METI, Esri China (Hong Kong), (c) OpenStreetMap contributors, and the GIS User Community'
+}).addTo(map);
 let routeLayer, markers;
 document.getElementById('route-form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -46,8 +51,8 @@ document.getElementById('route-form').addEventListener('submit', async (event) =
     if (markers) map.removeLayer(markers);
     routeLayer = L.geoJSON(data.route.geometry,{style:{color:'#1769aa',weight:5}}).addTo(map);
     markers = L.layerGroup().addTo(map);
-    L.marker([data.start.latitude,data.start.longitude]).bindPopup('Start').addTo(markers);
-    L.marker([data.finish.latitude,data.finish.longitude]).bindPopup('Finish').addTo(markers);
+    L.marker([data.start.latitude,data.start.longitude]).bindPopup('Start: ' + data.start.label).addTo(markers);
+    L.marker([data.finish.latitude,data.finish.longitude]).bindPopup('Finish: ' + data.finish.label).addTo(markers);
     (data.fuel.fuel_stops || []).forEach(stop => {
       if (stop.latitude && stop.longitude) L.marker([stop.latitude,stop.longitude]).bindPopup(`${stop.station_name}: $${stop.price_per_gallon}/gal`).addTo(markers);
     });
