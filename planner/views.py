@@ -89,7 +89,7 @@ class RoutePlanView(APIView):
                 'fuel_prices': 'Matched from the supplied Spotter CSV; ambiguous matches excluded',
             },
             'map': {
-                'provider': 'OpenStreetMap',
-                'attribution': '© OpenStreetMap contributors',
+                'provider': 'Esri World Street Map',
+                'attribution': 'Tiles © Esri and its data providers; fuel-station POI data © OpenStreetMap contributors',
             },
         })
