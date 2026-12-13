@@ -45,5 +45,6 @@ REST_FRAMEWORK = {
     'DEFAULT_THROTTLE_RATES': {'anon': '60/min'},
 }
 OSRM_BASE_URL = os.getenv('OSRM_BASE_URL', 'https://router.project-osrm.org')
+OVERPASS_URL = os.getenv('OVERPASS_URL', 'https://overpass-api.de/api/interpreter')
 GEOCODER_URL = os.getenv('GEOCODER_URL', 'https://nominatim.openstreetmap.org/search')
 GEOCODER_USER_AGENT = os.getenv('GEOCODER_USER_AGENT', 'SpotterFuelPlanner/1.0 (assessment demo)')
