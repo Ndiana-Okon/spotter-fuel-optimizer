@@ -1,4 +1,4 @@
-"""Conservative US city/state geocoding using structured Photon, then Nominatim."""
+"""Conservative US city/state geocoding using Photon, then Nominatim."""
 import re
 import time
 
@@ -61,6 +61,7 @@ STATE_NAMES = {
     "WI": "Wisconsin",
     "WY": "Wyoming"
 }
+
 STATE_LOOKUP = {code.casefold(): name for code, name in STATE_NAMES.items()}
 STATE_LOOKUP.update({name.casefold(): name for name in STATE_NAMES.values()})
 
@@ -76,18 +77,15 @@ def _normalize(value: str) -> str:
 
 
 def _parse_city_state(query: str) -> tuple[str, str]:
-    """Accept the assessment's unambiguous 'City, ST' / 'City, State' format."""
     parts = [part.strip() for part in query.split(",") if part.strip()]
     if len(parts) < 2:
         raise GeocodingError(
             "Enter US locations as City, State (for example, 'New York, NY' or 'Miami, FL')."
         )
-    state_token = parts[-1].casefold()
-    state_name = STATE_LOOKUP.get(state_token)
+    state_name = STATE_LOOKUP.get(parts[-1].casefold())
     if not state_name:
         raise GeocodingError(
-            "The state could not be identified. Use a US city and its two-letter state code, "
-            "for example 'New York, NY'."
+            "The state could not be identified. Use a US city and its two-letter state code."
         )
     city = parts[-2]
     if not city:
@@ -96,74 +94,98 @@ def _parse_city_state(query: str) -> tuple[str, str]:
 
 
 def _valid_us_coordinates(latitude: float, longitude: float) -> bool:
-    # Broad bounds for the 50 states and Washington, DC.
     return -180 <= longitude <= -60 and 17 <= latitude <= 72
 
 
-def _photon_lookup(city: str, state: str) -> dict | None:
-    """Use Photon structured city/state fields, never an unrestricted POI search."""
-    params = {
-        "city": city,
-        "state": state,
-        "countrycode": "US",
-        "limit": 10,
-        "lang": "en",
-    }
-    headers = {"User-Agent": settings.GEOCODER_USER_AGENT}
-    response = requests.get(
-        settings.PHOTON_GEOCODER_URL,
-        params=params,
-        headers=headers,
-        timeout=12,
-    )
-    response.raise_for_status()
-    payload = response.json()
+def _photon_feature_to_city(feature: dict, city: str, state: str) -> dict | None:
+    properties = feature.get("properties") or {}
+    geometry = feature.get("geometry") or {}
+    coordinates = geometry.get("coordinates") or []
+    if len(coordinates) < 2:
+        return None
 
     requested_city = _normalize(city)
     requested_state = _normalize(state)
     acceptable_names = {requested_city, _normalize(f"{city} city")}
-    for feature in payload.get("features", []):
-        properties = feature.get("properties") or {}
-        geometry = feature.get("geometry") or {}
-        coordinates = geometry.get("coordinates") or []
-        if len(coordinates) < 2:
-            continue
+    if _normalize(properties.get("name")) not in acceptable_names:
+        return None
+    if str(properties.get("countrycode", "")).upper() != "US":
+        return None
 
-        # Insist on a place object, not a company, shop, school, or other POI
-        # that merely contains the requested city in its address.
-        # Photon may encode a city as a place feature or an administrative
-        # boundary. The exact city name + state + US country code are the
-        # primary safeguards; reject unrelated named POIs.
-        osm_key = properties.get("osm_key")
-        if osm_key and osm_key not in {"place", "boundary"}:
-            continue
-        if str(properties.get("countrycode", "")).upper() != "US":
-            continue
-        if _normalize(properties.get("name")) not in acceptable_names:
-            continue
-        result_state = _normalize(properties.get("state"))
-        if result_state and result_state != requested_state:
-            continue
+    # Exclude businesses, shops, schools and other named POIs.
+    osm_key = properties.get("osm_key")
+    if osm_key and osm_key not in {"place", "boundary"}:
+        return None
 
-        longitude, latitude = float(coordinates[0]), float(coordinates[1])
-        if not _valid_us_coordinates(latitude, longitude):
-            continue
-        label = ", ".join(
-            str(value) for value in (
-                properties.get("name"), properties.get("state"), properties.get("country")
-            ) if value
-        )
-        return {
-            "latitude": latitude,
-            "longitude": longitude,
-            "label": label or f"{city}, {state}",
-            "provider": "Photon structured city search",
-        }
+    result_state = _normalize(properties.get("state"))
+    if result_state and result_state != requested_state:
+        return None
+
+    longitude, latitude = float(coordinates[0]), float(coordinates[1])
+    if not _valid_us_coordinates(latitude, longitude):
+        return None
+    label = ", ".join(
+        str(value) for value in (
+            properties.get("name"), properties.get("state"), properties.get("country")
+        ) if value
+    )
+    return {
+        "latitude": latitude,
+        "longitude": longitude,
+        "label": label or f"{city}, {state}",
+        "provider": "Photon city search",
+    }
+
+
+def _photon_lookup(city: str, state: str) -> dict | None:
+    """Try structured Photon first, then its city-layer text search."""
+    headers = {"User-Agent": settings.GEOCODER_USER_AGENT}
+    searches = [
+        (
+            settings.PHOTON_GEOCODER_URL,
+            {
+                "city": city, "state": state, "countrycode": "US",
+                "limit": 10, "lang": "en",
+            },
+        ),
+        (
+            settings.PHOTON_SEARCH_URL,
+            {
+                "q": f"{city}, {state}, USA",
+                "countrycode": "US",
+                "layer": "city",
+                "limit": 10,
+                "lang": "en",
+            },
+        ),
+    ]
+
+    provider_errors = []
+    for endpoint, params in searches:
+        try:
+            response = requests.get(endpoint, params=params, headers=headers, timeout=12)
+            response.raise_for_status()
+            payload = response.json()
+            for feature in payload.get("features", []):
+                result = _photon_feature_to_city(feature, city, state)
+                if result:
+                    return result
+        except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+            provider_errors.append(_format_provider_error("Photon", exc))
+    if provider_errors:
+        # A later Photon search may still succeed; only report details if both calls failed.
+        raise GeocodingError("; ".join(provider_errors))
     return None
 
 
+def _format_provider_error(provider: str, exc: Exception) -> str:
+    if isinstance(exc, requests.HTTPError) and exc.response is not None:
+        return f"{provider}: HTTP {exc.response.status_code}"
+    return f"{provider}: {type(exc).__name__}"
+
+
 def _nominatim_lookup(city: str, state: str) -> dict | None:
-    """Structured fallback; accept only an exact city/state place result."""
+    """Structured fallback; accept only an exact US city/state result."""
     global _last_nominatim_call
     wait = 1.1 - (time.monotonic() - _last_nominatim_call)
     if wait > 0:
@@ -181,10 +203,7 @@ def _nominatim_lookup(city: str, state: str) -> dict | None:
     headers = {"User-Agent": settings.GEOCODER_USER_AGENT}
     _last_nominatim_call = time.monotonic()
     response = requests.get(
-        settings.GEOCODER_URL,
-        params=params,
-        headers=headers,
-        timeout=15,
+        settings.GEOCODER_URL, params=params, headers=headers, timeout=15
     )
     response.raise_for_status()
     matches = response.json()
@@ -196,8 +215,7 @@ def _nominatim_lookup(city: str, state: str) -> dict | None:
         address = item.get("address") or {}
         if str(address.get("country_code", "")).lower() != "us":
             continue
-        found_state = _normalize(address.get("state"))
-        if found_state != requested_state:
+        if _normalize(address.get("state")) != requested_state:
             continue
         found_city = (
             address.get("city") or address.get("town") or
@@ -205,9 +223,6 @@ def _nominatim_lookup(city: str, state: str) -> dict | None:
         )
         if _normalize(found_city) not in acceptable_names:
             continue
-        # featureType=city restricts results to city-level address features.
-        # Some Nominatim installations classify administrative cities under
-        # different class/type combinations, so do not hard-code the class.
         latitude, longitude = float(item["lat"]), float(item["lon"])
         if not _valid_us_coordinates(latitude, longitude):
             continue
@@ -221,21 +236,21 @@ def _nominatim_lookup(city: str, state: str) -> dict | None:
 
 
 def geocode_us_place(query: str) -> dict:
-    """Resolve a city/state pair, reject POI-level false matches, and cache v2 results."""
+    """Resolve a US city/state and cache the accepted city-centre coordinates."""
     city, state = _parse_city_state(query)
-    cache_key = "us-geocode-v2-city:" + _normalize(city) + ":" + _normalize(state)
+    cache_key = "us-geocode-v3-city:" + _normalize(city) + ":" + _normalize(state)
     cached = cache.get(cache_key)
     if cached:
         return cached
 
-    provider_errors = []
+    photon_errors = []
     try:
         result = _photon_lookup(city, state)
         if result:
             cache.set(cache_key, result, 60 * 60 * 24 * 30)
             return result
-    except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
-        provider_errors.append(f"Photon: {type(exc).__name__}")
+    except GeocodingError as exc:
+        photon_errors.append(str(exc))
 
     try:
         result = _nominatim_lookup(city, state)
@@ -243,14 +258,14 @@ def geocode_us_place(query: str) -> dict:
             cache.set(cache_key, result, 60 * 60 * 24 * 30)
             return result
     except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
-        provider_errors.append(f"Nominatim: {type(exc).__name__}")
+        photon_errors.append(_format_provider_error("Nominatim", exc))
 
-    if provider_errors:
+    if photon_errors:
         raise GeocodingError(
-            "Structured city lookup failed. Check the connection and retry. "
-            "Provider diagnostics: " + ", ".join(provider_errors)
+            "City lookup providers did not return a usable result. "
+            "Diagnostics: " + "; ".join(photon_errors)
         )
     raise GeocodingError(
-        f"No matching city-level result was found for {city}, {state}. "
-        "No POI or nearby town was substituted."
+        f"No exact city-level result was found for {city}, {state}. "
+        "No business or nearby town was substituted."
     )
