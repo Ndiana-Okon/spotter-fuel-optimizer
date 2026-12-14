@@ -73,6 +73,7 @@ def get_route_fuel_pois(route_geometry: dict, corridor_miles: float = 15.0) -> l
     }
     errors = []
     payload = None
+    successful_empty_endpoints = []
     for endpoint in endpoint_urls:
         try:
             response = requests.post(
@@ -85,8 +86,21 @@ def get_route_fuel_pois(route_geometry: dict, corridor_miles: float = 15.0) -> l
             candidate = response.json()
             if not isinstance(candidate, dict) or not isinstance(candidate.get("elements"), list):
                 raise ValueError("Overpass returned an unexpected JSON structure.")
+
+            # A regional extract can answer HTTP 200 with an empty element list
+            # when it has no coverage for the requested geometry. Do not treat
+            # that as authoritative: try the next configured instance.
+            elements = candidate.get("elements") or []
+            if not elements:
+                successful_empty_endpoints.append(endpoint)
+                logger.warning(
+                    "Overpass provider returned HTTP success but zero elements: %s",
+                    endpoint,
+                )
+                continue
+
             payload = candidate
-            logger.info("Overpass fuel query succeeded using %s", endpoint)
+            logger.info("Overpass fuel query found %d elements using %s", len(elements), endpoint)
             break
         except (requests.RequestException, ValueError) as exc:
             detail = type(exc).__name__
@@ -96,9 +110,14 @@ def get_route_fuel_pois(route_geometry: dict, corridor_miles: float = 15.0) -> l
             logger.warning("Overpass provider failed (%s): %s", endpoint, detail)
 
     if payload is None:
+        diagnostics = errors + [
+            f"{endpoint}: HTTP 200 but zero elements" for endpoint in successful_empty_endpoints
+        ]
         raise OverpassError(
-            "All configured OpenStreetMap fuel-station search services are temporarily "
-            "unavailable. Please retry later. Provider diagnostics: " + "; ".join(errors)
+            "No fuel-station features were returned by the configured OpenStreetMap "
+            "search services. This can indicate missing regional coverage or an "
+            "unavailable extract. Please retry later. Provider diagnostics: "
+            + "; ".join(diagnostics)
         )
 
     pois = []
