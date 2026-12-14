@@ -13,7 +13,7 @@ Show the project structure in VS Code. Explain:
 - OSRM returns one route with GeoJSON geometry; route results are cached for 24 hours.
 - The supplied CSV is imported once into the local database.
 - The CSV has no coordinates and uses many highway-exit/intersection descriptions, so the application does not try to bulk-geocode every CSV address.
-- One Overpass request discovers OpenStreetMap fuel stations within the route corridor; it uses a North America endpoint first and a sequential global fallback only if needed. Results are cached for six hours.
+- One Overpass request discovers OpenStreetMap fuel stations within the route corridor; it uses a North America endpoint first, followed by two sequential global fallbacks if needed. Results are cached for six hours.
 
 ## 1:15–2:00 — Dataset and matching
 
