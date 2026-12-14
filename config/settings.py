@@ -38,6 +38,19 @@ USE_I18N = True
 USE_TZ = True
 STATIC_URL = 'static/'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# The assessment demo runs as a single Django process on the candidate's laptop.
+# Use a real per-process cache so geocoding (30 days), OSRM routes (24 hours),
+# and successful Overpass corridor results (6 hours) are actually reused.
+# For multi-worker production deployments, replace this with a shared Redis cache.
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'spotter-fuel-route-optimizer',
+        'TIMEOUT': 60 * 60 * 6,
+        'OPTIONS': {'MAX_ENTRIES': 1000},
+    }
+}
 REST_FRAMEWORK = {
     'DEFAULT_RENDERER_CLASSES': ['rest_framework.renderers.JSONRenderer'],
     'DEFAULT_PARSER_CLASSES': ['rest_framework.parsers.JSONParser'],
