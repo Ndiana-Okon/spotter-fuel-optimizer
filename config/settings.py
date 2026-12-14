@@ -45,7 +45,19 @@ REST_FRAMEWORK = {
     'DEFAULT_THROTTLE_RATES': {'anon': '60/min'},
 }
 OSRM_BASE_URL = os.getenv('OSRM_BASE_URL', 'https://router.project-osrm.org')
-OVERPASS_URL = os.getenv('OVERPASS_URL', 'https://overpass-api.de/api/interpreter')
+# North America extract first; the global Private.coffee instance is a sequential fallback.
+OVERPASS_URLS = [
+    url.strip() for url in os.getenv(
+        'OVERPASS_URLS',
+        'https://ovp.dresel.systems/api-na/interpreter,https://overpass.private.coffee/api/interpreter',
+    ).split(',') if url.strip()
+]
+# Backward-compatible single endpoint setting for deployments that still provide OVERPASS_URL.
+if os.getenv('OVERPASS_URL'):
+    OVERPASS_URLS = [os.getenv('OVERPASS_URL')] + [
+        url for url in OVERPASS_URLS if url != os.getenv('OVERPASS_URL')
+    ]
+OVERPASS_URL = OVERPASS_URLS[0]
 PHOTON_GEOCODER_URL = os.getenv('PHOTON_GEOCODER_URL', 'https://photon.komoot.io/structured')
 GEOCODER_URL = os.getenv('GEOCODER_URL', 'https://nominatim.openstreetmap.org/search')
 GEOCODER_USER_AGENT = os.getenv('GEOCODER_USER_AGENT', 'SpotterFuelPlanner/1.0 (assessment demo)')
