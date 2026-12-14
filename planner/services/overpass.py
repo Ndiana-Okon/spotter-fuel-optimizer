@@ -1,16 +1,21 @@
-"""Fetch mapped fuel POIs within a buffered OSRM route using one Overpass request."""
+"""Fetch mapped fuel POIs near a route with cached, sequential Overpass failover."""
 import hashlib
 import json
+import logging
 from math import cos, radians
+
 import requests
 from django.conf import settings
 from django.core.cache import cache
 from shapely.geometry import LineString
 
+logger = logging.getLogger(__name__)
 MILES_PER_DEGREE = 69.0
 
+
 class OverpassError(Exception):
-    """Raised when the public Overpass service cannot return station POIs."""
+    """Raised when no configured public Overpass service returns a valid result."""
+
 
 def _corridor_polygon(route_geometry: dict, corridor_miles: float, max_points: int = 100) -> str:
     coordinates = route_geometry.get("coordinates") or []
@@ -23,7 +28,6 @@ def _corridor_polygon(route_geometry: dict, corridor_miles: float, max_points: i
     if line.is_empty or line.length <= 0:
         raise OverpassError("The route geometry cannot be used to find nearby fuel stations.")
 
-    # Buffer in approximate miles, then simplify to keep the Overpass query compact.
     polygon = line.buffer(float(corridor_miles), cap_style="round", join_style="round")
     polygon = polygon.simplify(max(0.35, min(1.25, float(corridor_miles) / 12)),
                                preserve_topology=True)
@@ -32,7 +36,6 @@ def _corridor_polygon(route_geometry: dict, corridor_miles: float, max_points: i
         indexes = [round(i * (len(points) - 1) / (max_points - 1)) for i in range(max_points)]
         points = [points[index] for index in indexes]
 
-    # Overpass poly filter requires latitude then longitude.
     pairs = []
     for x, y in points:
         longitude = x / x_scale
@@ -40,8 +43,9 @@ def _corridor_polygon(route_geometry: dict, corridor_miles: float, max_points: i
         pairs.append(f"{latitude:.5f} {longitude:.5f}")
     return " ".join(pairs)
 
+
 def get_route_fuel_pois(route_geometry: dict, corridor_miles: float = 15.0) -> list[dict]:
-    """Return OSM fuel station objects; cache the route-corridor response for 6 hours."""
+    """Return OSM fuel POIs; cache six hours and fail over sequentially between providers."""
     polygon = _corridor_polygon(route_geometry, corridor_miles)
     cache_material = json.dumps({"poly": polygon, "corridor": corridor_miles}, sort_keys=True)
     cache_key = "overpass-fuel:" + hashlib.sha256(cache_material.encode("utf-8")).hexdigest()
@@ -54,19 +58,48 @@ def get_route_fuel_pois(route_geometry: dict, corridor_miles: float = 15.0) -> l
         f'nwr["amenity"="fuel"](poly:"{polygon}");\n'
         'out center tags;'
     )
-    endpoint = settings.OVERPASS_URL
+    endpoint_urls = getattr(settings, "OVERPASS_URLS", None)
+    if not endpoint_urls:
+        endpoint_urls = [settings.OVERPASS_URL]
+    elif isinstance(endpoint_urls, str):
+        endpoint_urls = [value.strip() for value in endpoint_urls.split(",") if value.strip()]
+
     headers = {
-        "User-Agent": "SpotterFuelRouteOptimizer/1.0 (assessment project)",
+        "User-Agent": (
+            "SpotterFuelRouteOptimizer/1.0 "
+            "(https://github.com/Ndiana-Okon/spotter-fuel-optimizer)"
+        ),
         "Accept": "application/json",
     }
-    try:
-        response = requests.post(endpoint, data={"data": query}, headers=headers, timeout=90)
-        response.raise_for_status()
-        payload = response.json()
-    except (requests.RequestException, ValueError) as exc:
+    errors = []
+    payload = None
+    for endpoint in endpoint_urls:
+        try:
+            response = requests.post(
+                endpoint,
+                data={"data": query},
+                headers=headers,
+                timeout=(10, 90),
+            )
+            response.raise_for_status()
+            candidate = response.json()
+            if not isinstance(candidate, dict) or not isinstance(candidate.get("elements"), list):
+                raise ValueError("Overpass returned an unexpected JSON structure.")
+            payload = candidate
+            logger.info("Overpass fuel query succeeded using %s", endpoint)
+            break
+        except (requests.RequestException, ValueError) as exc:
+            detail = type(exc).__name__
+            if isinstance(exc, requests.HTTPError) and exc.response is not None:
+                detail = f"HTTP {exc.response.status_code}"
+            errors.append(f"{endpoint}: {detail}")
+            logger.warning("Overpass provider failed (%s): %s", endpoint, detail)
+
+    if payload is None:
         raise OverpassError(
-            "The OpenStreetMap fuel-station search is temporarily unavailable. Please retry later."
-        ) from exc
+            "All configured OpenStreetMap fuel-station search services are temporarily "
+            "unavailable. Please retry later. Provider diagnostics: " + "; ".join(errors)
+        )
 
     pois = []
     for element in payload.get("elements", []):
@@ -85,5 +118,6 @@ def get_route_fuel_pois(route_geometry: dict, corridor_miles: float = 15.0) -> l
             "longitude": float(longitude),
             "tags": tags,
         })
+
     cache.set(cache_key, pois, 60 * 60 * 6)
     return pois
