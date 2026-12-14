@@ -13,7 +13,7 @@ Show the project structure in VS Code. Explain:
 - OSRM returns one route with GeoJSON geometry; route results are cached for 24 hours.
 - The supplied CSV is imported once into the local database.
 - The CSV has no coordinates and uses many highway-exit/intersection descriptions, so the application does not try to bulk-geocode every CSV address.
-- One Overpass request discovers OpenStreetMap fuel stations within the route corridor; results are cached for six hours.
+- One Overpass request discovers OpenStreetMap fuel stations within the route corridor; it uses a North America endpoint first and a sequential global fallback only if needed. Results are cached for six hours.
 
 ## 1:15–2:00 — Dataset and matching
 
@@ -29,7 +29,7 @@ Show the CSV columns and `import_fuel_prices` command. Explain that station coor
 
 ## 3:30–4:20 — Optimization and efficiency
 
-Open `planner/services/optimizer.py`. Explain the next-cheaper-station strategy and 500-mile range constraint. Open `planner/services/geocoding.py`, `planner/services/overpass.py`, and `planner/services/routing.py`: city/state geocoding, one OSRM route request and one Overpass corridor query per uncached trip, with caching. The demo uses Esri street-map tiles rather than the blocked OSM standard tile server. The app never makes one external request per fuel record.
+Open `planner/services/optimizer.py`. Explain the next-cheaper-station strategy and 500-mile range constraint. Open `planner/services/geocoding.py`, `planner/services/overpass.py`, and `planner/services/routing.py`: city/state geocoding, one OSRM route request and one Overpass corridor query per uncached trip, with sequential provider fallback and caching. The demo uses Esri street-map tiles rather than the blocked OSM standard tile server. The app never makes one external request per fuel record.
 
 ## 4:20–5:00 — Tests and closing
 
