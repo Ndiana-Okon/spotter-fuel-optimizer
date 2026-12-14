@@ -6,7 +6,7 @@ A Django REST API that plans a US driving route, finds mapped fuel stations near
 - Django REST Framework endpoint: `POST /api/v1/route-plan/`.
 - OSRM driving route returned as GeoJSON for the Leaflet map.
 - One OSRM route request per uncached origin/destination pair; cached for 24 hours.
-- One Overpass API request per uncached route corridor to discover OpenStreetMap fuel-station POIs; cached for 6 hours.
+- One Overpass API request per uncached route corridor to discover OpenStreetMap fuel-station POIs; North America endpoint first, sequential fallback second; results cached for 6 hours.
 - Fuel prices remain in the local database; route planning does not geocode all 7,505 records or call a map provider for each station.
 - Conservative name/city/state matching attaches CSV prices to mapped OSM fuel stations. Ambiguous matches are excluded.
 - Route-corridor candidate filtering and range-constrained fuel-stop planning.
@@ -85,7 +85,7 @@ The original CSV's address column is retained for display/audit, but it is not t
 - Photon structured search: primary start/destination city/state lookup, restricted to US city-layer place features and exact city/state names; successful results are cached for 30 days. This intentionally rejects POIs such as shops, schools, and companies that happen to be located in the requested city. See [Photon API documentation](https://github.com/komoot/photon/blob/master/docs/api-v1.md).
 - Nominatim: structured city/state fallback; results must identify the requested city and state rather than an arbitrary POI. Responses are cached and calls are throttled to respect the public service's 1 request/second limit. Follow the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/).
 - OSRM: one driving-route request per uncached route. The public demo server is for reasonable testing, not a production SLA.
-- Overpass: one fuel-POI query per uncached route corridor. Results are cached for six hours. Public instances are shared infrastructure; keep traffic modest and use a managed/self-hosted service for production.
+- Overpass: one fuel-POI query per uncached route corridor, using the North America regional service first (`ovp.dresel.systems/api-na`) and the global Private.coffee instance only if the first provider fails. Calls are sequential, not parallel, and successful results are cached for six hours. The North America endpoint uses regularly updated Geofabrik extracts and documents a limit of four parallel queries per IP and region; this app sends one query at a time. Neither public instance provides an availability guarantee, so use a managed/self-hosted service for production.
 - OpenStreetMap data and map tiles require visible attribution: `© OpenStreetMap contributors`.
 
 ## Tests
