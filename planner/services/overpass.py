@@ -44,6 +44,18 @@ def _corridor_polygon(route_geometry: dict, corridor_miles: float, max_points: i
     return " ".join(pairs)
 
 
+def _provider_error(endpoint: str, exc: Exception, response=None) -> str:
+    """Return concise diagnostics without dumping a potentially large HTML body."""
+    status_code = getattr(response, "status_code", None)
+    if status_code == 429:
+        retry_after = getattr(response, "headers", {}).get("Retry-After")
+        suffix = f", Retry-After={retry_after}" if retry_after else ""
+        return f"{endpoint}: HTTP 429 Too Many Requests{suffix}"
+    if status_code is not None:
+        return f"{endpoint}: HTTP {status_code} ({type(exc).__name__})"
+    return f"{endpoint}: {type(exc).__name__}"
+
+
 def get_route_fuel_pois(route_geometry: dict, corridor_miles: float = 15.0) -> list[dict]:
     """Return OSM fuel POIs; cache six hours and fail over sequentially between providers."""
     polygon = _corridor_polygon(route_geometry, corridor_miles)
@@ -75,6 +87,7 @@ def get_route_fuel_pois(route_geometry: dict, corridor_miles: float = 15.0) -> l
     payload = None
     successful_empty_endpoints = []
     for endpoint in endpoint_urls:
+        response = None
         try:
             response = requests.post(
                 endpoint,
@@ -83,31 +96,39 @@ def get_route_fuel_pois(route_geometry: dict, corridor_miles: float = 15.0) -> l
                 timeout=(10, 90),
             )
             response.raise_for_status()
-            candidate = response.json()
-            if not isinstance(candidate, dict) or not isinstance(candidate.get("elements"), list):
-                raise ValueError("Overpass returned an unexpected JSON structure.")
+            try:
+                candidate = response.json()
+            except (ValueError, requests.RequestException):
+                content_type = response.headers.get("Content-Type", "unknown")
+                errors.append(
+                    f"{endpoint}: non-JSON response "
+                    f"(HTTP {response.status_code}, content-type={content_type})"
+                )
+                logger.warning(
+                    "Overpass returned non-JSON response from %s (HTTP %s, content-type=%s)",
+                    endpoint, response.status_code, content_type,
+                )
+                continue
 
-            # A regional extract can answer HTTP 200 with an empty element list
-            # when it has no coverage for the requested geometry. Do not treat
-            # that as authoritative: try the next configured instance.
+            if not isinstance(candidate, dict) or not isinstance(candidate.get("elements"), list):
+                errors.append(f"{endpoint}: invalid Overpass JSON structure")
+                logger.warning("Overpass returned invalid JSON structure from %s", endpoint)
+                continue
+
+            # A regional extract may answer HTTP 200 with no features. Try the
+            # next global instance before treating the query as empty.
             elements = candidate.get("elements") or []
             if not elements:
                 successful_empty_endpoints.append(endpoint)
-                logger.warning(
-                    "Overpass provider returned HTTP success but zero elements: %s",
-                    endpoint,
-                )
+                logger.warning("Overpass provider returned zero elements: %s", endpoint)
                 continue
 
             payload = candidate
             logger.info("Overpass fuel query found %d elements using %s", len(elements), endpoint)
             break
-        except (requests.RequestException, ValueError) as exc:
-            detail = type(exc).__name__
-            if isinstance(exc, requests.HTTPError) and exc.response is not None:
-                detail = f"HTTP {exc.response.status_code}"
-            errors.append(f"{endpoint}: {detail}")
-            logger.warning("Overpass provider failed (%s): %s", endpoint, detail)
+        except requests.RequestException as exc:
+            errors.append(_provider_error(endpoint, exc, response or getattr(exc, "response", None)))
+            logger.warning("Overpass provider failed (%s): %s", endpoint, errors[-1])
 
     if payload is None:
         diagnostics = errors + [
@@ -115,8 +136,8 @@ def get_route_fuel_pois(route_geometry: dict, corridor_miles: float = 15.0) -> l
         ]
         raise OverpassError(
             "No fuel-station features were returned by the configured OpenStreetMap "
-            "search services. This can indicate missing regional coverage or an "
-            "unavailable extract. Please retry later. Provider diagnostics: "
+            "search services. This can indicate rate limiting, an unavailable provider, "
+            "or missing regional coverage. Please retry later. Provider diagnostics: "
             + "; ".join(diagnostics)
         )
 
