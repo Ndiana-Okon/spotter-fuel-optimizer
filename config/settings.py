@@ -59,21 +59,22 @@ REST_FRAMEWORK = {
 }
 OSRM_BASE_URL = os.getenv('OSRM_BASE_URL', 'https://router.project-osrm.org')
 # North America extract first; the global Private.coffee instance is a sequential fallback.
-_DEFAULT_OVERPASS_URLS = (
-    'https://ovp.dresel.systems/api-na/interpreter,'
-    'https://overpass.private.coffee/api/interpreter'
-)
-_configured_overpass_urls = os.getenv('OVERPASS_URLS')
-if _configured_overpass_urls:
-    OVERPASS_URLS = [url.strip() for url in _configured_overpass_urls.split(',') if url.strip()]
-else:
-    OVERPASS_URLS = [url.strip() for url in _DEFAULT_OVERPASS_URLS.split(',') if url.strip()]
-    # Honour older custom OVERPASS_URL values, but ignore the old overloaded default.
+# Public Overpass endpoints are best-effort shared infrastructure.
+# Keep custom .env endpoints first, then append documented fallbacks so a stale
+# local OVERPASS_URLS value cannot silently disable every backup provider.
+_DEFAULT_OVERPASS_URLS = [
+    'https://ovp.dresel.systems/api-na/interpreter',
+    'https://overpass.private.coffee/api/interpreter',
+    'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+]
+_configured_overpass_urls = [
+    url.strip() for url in os.getenv('OVERPASS_URLS', '').split(',') if url.strip()
+]
+if not _configured_overpass_urls:
     _legacy_overpass_url = os.getenv('OVERPASS_URL')
     if _legacy_overpass_url and _legacy_overpass_url != 'https://overpass-api.de/api/interpreter':
-        OVERPASS_URLS = [_legacy_overpass_url] + [
-            url for url in OVERPASS_URLS if url != _legacy_overpass_url
-        ]
+        _configured_overpass_urls.append(_legacy_overpass_url)
+OVERPASS_URLS = list(dict.fromkeys(_configured_overpass_urls + _DEFAULT_OVERPASS_URLS))
 OVERPASS_URL = OVERPASS_URLS[0]
 PHOTON_GEOCODER_URL = os.getenv('PHOTON_GEOCODER_URL', 'https://photon.komoot.io/structured')
 PHOTON_SEARCH_URL = os.getenv('PHOTON_SEARCH_URL', 'https://photon.komoot.io/api/')
