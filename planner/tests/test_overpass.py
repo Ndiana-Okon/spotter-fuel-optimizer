@@ -117,5 +117,5 @@ class OverpassFailoverTests(SimpleTestCase):
         with patch("planner.services.overpass.settings.OVERPASS_URLS", endpoints, create=True):
             with self.assertRaises(OverpassError) as caught:
                 get_route_fuel_pois(self.geometry, 15)
-        self.assertIn("All configured", str(caught.exception))
+        self.assertIn("No fuel-station features", str(caught.exception))
         self.assertEqual(post.call_count, 2)
