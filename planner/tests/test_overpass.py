@@ -119,3 +119,45 @@ class OverpassFailoverTests(SimpleTestCase):
                 get_route_fuel_pois(self.geometry, 15)
         self.assertIn("No fuel-station features", str(caught.exception))
         self.assertEqual(post.call_count, 2)
+
+
+    @patch("planner.services.overpass.cache.set")
+    @patch("planner.services.overpass.cache.get", return_value=None)
+    @patch("planner.services.overpass.requests.post")
+    def test_uses_vk_global_instance_after_rate_limit_and_non_json_response(self, post, cache_get, cache_set):
+        import requests
+        rate_limited = Mock()
+        rate_limited.status_code = 429
+        rate_limited.headers = {"Retry-After": "30"}
+        rate_limited.raise_for_status.side_effect = requests.HTTPError(
+            "429 Too Many Requests", response=rate_limited
+        )
+
+        invalid_json = Mock()
+        invalid_json.status_code = 200
+        invalid_json.headers = {"Content-Type": "text/html"}
+        invalid_json.raise_for_status.return_value = None
+        invalid_json.json.side_effect = ValueError("not JSON")
+
+        global_success = Mock()
+        global_success.status_code = 200
+        global_success.headers = {"Content-Type": "application/json"}
+        global_success.raise_for_status.return_value = None
+        global_success.json.return_value = {"elements": [{
+            "type": "node", "id": 99, "lat": 40.7, "lon": -74.0,
+            "tags": {"amenity": "fuel", "name": "Global Fallback Fuel"},
+        }]}
+        post.side_effect = [rate_limited, invalid_json, global_success]
+
+        endpoints = [
+            "https://ovp.dresel.systems/api-na/interpreter",
+            "https://overpass.private.coffee/api/interpreter",
+            "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+        ]
+        with patch("planner.services.overpass.settings.OVERPASS_URLS", endpoints, create=True):
+            pois = get_route_fuel_pois(self.geometry, 15)
+
+        self.assertEqual(post.call_count, 3)
+        self.assertEqual(post.call_args_list[2].args[0], endpoints[2])
+        self.assertEqual(pois[0]["osm_id"], 99)
+        cache_set.assert_called_once()
