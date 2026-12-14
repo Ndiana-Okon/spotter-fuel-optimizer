@@ -63,5 +63,6 @@ else:
         ]
 OVERPASS_URL = OVERPASS_URLS[0]
 PHOTON_GEOCODER_URL = os.getenv('PHOTON_GEOCODER_URL', 'https://photon.komoot.io/structured')
+PHOTON_SEARCH_URL = os.getenv('PHOTON_SEARCH_URL', 'https://photon.komoot.io/api/')
 GEOCODER_URL = os.getenv('GEOCODER_URL', 'https://nominatim.openstreetmap.org/search')
 GEOCODER_USER_AGENT = os.getenv('GEOCODER_USER_AGENT', 'SpotterFuelPlanner/1.0 (assessment demo)')
