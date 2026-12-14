@@ -82,10 +82,10 @@ The original CSV's address column is retained for display/audit, but it is not t
 
 ## External services and request efficiency
 
-- Photon structured city/state search, followed by a city-layer search fallback: primary start/destination lookup, restricted to US city-layer place features and exact city/state names; successful results are cached for 30 days. This intentionally rejects POIs such as shops, schools, and companies that happen to be located in the requested city. See [Photon API documentation](https://github.com/komoot/photon/blob/master/docs/api-v1.md).
+- Photon structured city/state search, followed by a city-layer search fallback: primary start/destination lookup, restricted to US city-layer place features and exact city/state names; successful results are cached for 30 days in Django's configured local-memory cache. This intentionally rejects POIs such as shops, schools, and companies that happen to be located in the requested city. See [Photon API documentation](https://github.com/komoot/photon/blob/master/docs/api-v1.md).
 - Nominatim: structured city/state fallback after both Photon search modes; results must identify the requested city and state rather than an arbitrary POI. Responses are cached and calls are throttled to respect the public service's 1 request/second limit. Follow the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/).
 - OSRM: one driving-route request per uncached route. The public demo server is for reasonable testing, not a production SLA.
-- Overpass: one fuel-POI query per uncached route corridor, using the North America regional service first (`ovp.dresel.systems/api-na`) and the global Private.coffee instance only if the first provider fails. Calls are sequential, not parallel, and successful results are cached for six hours. The North America endpoint uses regularly updated Geofabrik extracts and documents a limit of four parallel queries per IP and region; this app sends one query at a time. Neither public instance provides an availability guarantee, so use a managed/self-hosted service for production.
+- Overpass: one fuel-POI query per uncached route corridor, using the North America regional service first (`ovp.dresel.systems/api-na`) and the global Private.coffee instance only if the first provider fails. Calls are sequential, not parallel, and successful results are cached for six hours in Django's configured local-memory cache. The North America endpoint uses regularly updated Geofabrik extracts and documents a limit of four parallel queries per IP and region; this app sends one query at a time. Neither public instance provides an availability guarantee, so use a managed/self-hosted service for production.
 - OpenStreetMap data and map tiles require visible attribution: `© OpenStreetMap contributors`.
 
 ## Tests
@@ -103,3 +103,8 @@ Import `postman_collection.json` into Postman. The five-minute walkthrough is in
 ## Production considerations
 
 Set `DEBUG=False`, use a strong secret key, configure `ALLOWED_HOSTS`, PostgreSQL and shared caching, select production-grade geocoding/routing/Overpass providers, enable HTTPS, and review map-tile terms and capacity before deployment.
+
+
+### Local caching
+
+The project explicitly configures Django's `LocMemCache` for the single-process assessment demo. This makes the existing geocoding, OSRM route, and successful Overpass result cache entries effective during repeated requests. The local-memory cache is process-local and is cleared when the Django process restarts. For a multi-worker deployment, configure a shared cache such as Redis.
